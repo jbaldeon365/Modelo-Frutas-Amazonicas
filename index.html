@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clasificación de Frutas Amazónicas</title>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f8fafc;
+      text-align: center;
+      margin: 0;
+      padding: 0;
+    }
+    h1 {
+      background: #2563eb;
+      color: white;
+      padding: 1rem;
+      margin: 0;
+    }
+    #video {
+      width: 400px;
+      border-radius: 10px;
+      margin-top: 1rem;
+    }
+    #canvas {
+      display: none;
+    }
+    #resultado {
+      margin-top: 1rem;
+      font-size: 2rem;
+      font-weight: bold;
+      color: #1e293b;
+    }
+    button {
+      margin-top: 1rem;
+      padding: 0.5rem 1rem;
+      font-size: 1rem;
+      background-color: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h1>Clasificación de Frutas Amazónicas</h1>
+
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas" width="150" height="150"></canvas>
+  <div id="resultado">Cargando modelo...</div>
+  <button onclick="cambiarCamara()">Cambiar cámara</button>
+
+  <script>
+    let modelo;
+    let video = document.getElementById("video");
+    let canvas = document.getElementById("canvas");
+    let ctx = canvas.getContext("2d");
+    let facingMode = "environment"; // trasera por defecto
+    let streamActual = null;
+    let ejecutando = false;
+
+    const clases = ["acai", "cupuacu", "graviola", "guarana", "pupunha", "tucuma"];
+
+    // Cargar modelo ONNX
+    async function cargarModelo() {
+      try {
+        modelo = await ort.InferenceSession.create("frutas_cnn_model.onnx");
+        document.getElementById("resultado").innerText = "Modelo cargado ";
+        iniciarCamara();
+      } catch (err) {
+        document.getElementById("resultado").innerText = "Error cargando modelo ";
+        console.error(err);
+      }
+    }
+
+    // Mostrar cámara
+    async function iniciarCamara() {
+      if (streamActual) {
+        streamActual.getTracks().forEach(t => t.stop());
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facingMode }
+        });
+        video.srcObject = stream;
+        streamActual = stream;
+        ejecutando = true;
+        predecir();
+      } catch (error) {
+        alert("No se pudo acceder a la cámara: " + error);
+      }
+    }
+
+    // Cambiar cámara (frontal / trasera)
+    function cambiarCamara() {
+      facingMode = facingMode === "user" ? "environment" : "user";
+      iniciarCamara();
+    }
+
+    // Procesar video y predecir continuamente
+    async function predecir() {
+      if (!ejecutando || !modelo) return;
+
+      // Dibujar el cuadro actual en el canvas
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      let imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let input = new Float32Array(1 * 3 * 150 * 150);
+
+      for (let i = 0; i < 150 * 150; i++) {
+        input[i] = imgData.data[i * 4] / 255; // R
+        input[150 * 150 + i] = imgData.data[i * 4 + 1] / 255; // G
+        input[2 * 150 * 150 + i] = imgData.data[i * 4 + 2] / 255; // B
+      }
+
+      const tensor = new ort.Tensor("float32", input, [1, 3, 150, 150]);
+
+      try {
+        const results = await modelo.run({ input: tensor });
+        const output = results.output.data;
+        const maxIndex = output.indexOf(Math.max(...output));
+
+        document.getElementById("resultado").innerText = "🍉 " + clases[maxIndex];
+      } catch (err) {
+        console.error("Error en predicción:", err);
+      }
+
+      // Repetir predicción
+      requestAnimationFrame(predecir);
+    }
+
+    cargarModelo();
+  </script>
+</body>
+</html>
